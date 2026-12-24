@@ -1,6 +1,6 @@
 # Mobile game design standards
 
-Version 1.0 · Shared by Fluxways, Sunbeam Street, Yoimachi Roads and Castle Fight Mobile
+Version 1.1 · Shared by Fluxways, Sunbeam Street, Yoimachi Roads and Castle Fight Mobile
 
 Use this guide to plan a design revision, hand it to an implementer and evaluate a playable build. Start with the current project specification and the last verified build. Record where they differ. Project rules and explicit task scope take precedence over these defaults.
 
@@ -179,3 +179,50 @@ The designer owns proposed behavior and test cases. The implementer records the 
 Before recommending release, verify the main loop on target hardware, save migration and recovery, critical controls, applicable transactions, data handling and store claims. Record the exact build, test date, devices and remaining issues.
 
 Hold release for a reproducible critical crash, lost progress, blocked primary action, incorrect charge or entitlement, unauthorized data transfer or a comparable critical defect. If a critical check lacks evidence, mark readiness pending. Retest the failing case and adjacent flows before clearing it. Later retention windows can remain open after launch. Schedule their review when cohorts mature.
+
+## 6. Android first, iOS later
+
+Keep one Godot gameplay implementation per game across Android and iOS. Preserve any existing web reference and parity tests. Release Android independently. Treat iOS as a future target until native evidence exists. Use [the project readiness plan](MOBILE-PLATFORM-READINESS.md) for specific paths and scenarios. This section extends the existing review groups without changing their weights.
+
+### Platform boundaries
+
+| Responsibility | Shared behavior | Platform-specific work |
+|---|---|---|
+| Simulation | Same initial state, seed, rules, inputs and ticks produce the same game outcome. | Translate touch, pause and resume into game commands. Keep SDK calls outside rules and scoring. |
+| Layout | Separate full-bleed scenery from interactive content. Recompute bounds on resize, rotation and resume. | Convert the safe rectangle to canvas coordinates with the actual stretch and offsets. Respect all four edges, including Dynamic Island and the home indicator. Avoid applying insets twice. |
+| Purchases | Map each logical product to store metadata. Distinguish unavailable, pending, cancelled, failed and verified. Grant each verified transaction once. | Use Play Billing or StoreKit if enabled. Use localized store prices. Reconcile restorable entitlements on launch and restore. |
+| Optional ads | Show an offer only when available and permitted. A completed offer grants once. Cancellation or failure returns control. | Isolate consent, availability and completion callbacks behind the provider. Preserve existing ad restrictions. |
+| Achievements and scores | Stable internal IDs and local progress survive sign-out. Ignore duplicate completion events. | Map to Play Games or Game Center if enabled. Handle declined sign-in and offline play without blocking the core loop. |
+| Saves | Use versioned logical fields and stable content IDs. Keep a last-known-good copy. Checkpoint committed changes before suspension. | Keep device paths, credentials, receipts and account tokens out of portable state. Recheck purchases with the appropriate provider. |
+
+Reuse existing adapters. An absent optional service returns unavailable and leaves play intact. Do not add an SDK, login, ads, cloud sync or a new purchase just to satisfy this review. Preserve any online requirements for connected modes.
+
+### Tests that can start on Windows
+
+Use these synthetic window sizes and insets in the same units. They exercise geometry and do not certify any device. Swap dimensions and rotate the inset values for the game's supported orientations.
+
+| Fixture | Width × height | Left / top / right / bottom |
+|---|---|---|
+| Compact phone | 375 × 667 | 0 / 20 / 0 / 0 |
+| Tall cutout phone | 393 × 852 | 0 / 59 / 0 / 34 |
+| Landscape phone | 852 × 393 | 59 / 0 / 24 / 21 |
+| Tablet | 768 × 1024 | 0 / 24 / 0 / 20 |
+
+1. Run each applicable shape with zero insets and with the listed insets injected into the layout test. Mirror the landscape cutout. Where injection is unavailable, overlay the unsafe regions on captures and mark runtime inset handling pending. Check long labels and the largest supported text size.
+2. Open the busiest scene and a modal. All critical labels and hit areas must fit inside the safe region, stay reachable and match the rendered target. Check the corners after resize. Extra tablet space must preserve game rules and input mapping.
+3. Replay a fixed scenario with services disabled and with fake success, denial, cancellation and duplicate callbacks where applicable. Compare the simulation and ledger. Only the intended service effects may differ.
+4. Load a sanitized previous-version save, migrate, save, restart twice and compare the logical state. Interrupt a write and verify recovery. Preserve unsupported newer saves without overwriting them. Reuse the same fixture on each platform. Schema compatibility alone provides no live transfer between devices.
+5. Repeat on physical Android hardware for release evidence. Record interruption, gesture navigation, back behavior, offline recovery, memory and sustained performance. Keep desktop, Android and Apple results separate.
+
+### When to invest in iOS
+
+Before committing money, review Android first-session completion, voluntary replay, mature day-1 and day-7 cohorts where available, stability, player requests and estimated port costs. Record build, sample sizes, uncertainty and the decision to proceed, defer or gather more evidence. If data is local only, use opt-in playtests and label the sample. Set project-specific goals in advance. No hardware or membership purchase is required for the design review.
+
+### Native iOS validation when access is available
+
+1. Check [Godot's iOS export guide](https://docs.godotengine.org/en/stable/tutorials/export/exporting_for_ios.html) for the project version and [Apple's submission requirements](https://developer.apple.com/support/upcoming-requirements/). Record the macOS, Xcode, SDK, engine and matching export template versions.
+2. On macOS with Xcode, add a separate iOS preset. Configure the team ID, unique bundle ID, version, build, icon, device families and orientations. Check native plugin compatibility and exclude Android-only dependencies. Keep signing secrets and generated builds out of version control.
+3. Export the Xcode project, configure signing and required capabilities, then build and launch. Repeat the same save fixture and gameplay scenario on an iPhone and on an iPad if supported. Verify actual insets, touch, system interruptions, audio recovery, cold restart and sustained performance.
+4. Test enabled services in their sandbox environments, including restore, cancellation and repeated callbacks. Check privacy disclosures against actual SDK behavior. Archive, validate and review a TestFlight build before recommending release.
+
+Record each check as **pass**, **fail**, **pending** or **N/A with reason**. Attach the commit, fixture, device or host, OS, expected and observed result, and evidence link. Missing Apple access leaves iOS pending and does not block Android. A shared defect that affects Android still applies to its release review.
